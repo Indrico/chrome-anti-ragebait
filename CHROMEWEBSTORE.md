@@ -1,6 +1,6 @@
 # Listing Chrome Web Store Anti-Ragebait
 
-Diperbarui 30 November 2026. Teks listing mencakup dukungan YouTube untuk rilis berikutnya. Paket terakhir untuk pengajuan Store menggunakan versi `0.8.2`.
+Diperbarui 30 November 2026. Paket dengan dukungan YouTube menggunakan versi `0.9.0`.
 
 ## Store listing
 
@@ -51,7 +51,7 @@ Untuk bantuan atau laporan masalah, buka tautan Dukungan pada listing.
 
 Kedua screenshot diambil dari Chromium dengan ekstensi aktif dan unggahan contoh. Screenshot kedua menampilkan popup yang berjalan dengan riwayat hasil pemfilteran contoh. Ikon 128 px sudah ada di paket ekstensi. Gunakan berkas yang sama jika Dashboard menyediakan kolom unggah ikon.
 
-Perbarui screenshot popup saat menyiapkan paket yang menyertakan YouTube agar mencerminkan label **Saring konten** dan riwayat gabungan.
+Perbarui screenshot popup saat menyiapkan pengajuan ke Store agar mencerminkan label **Saring konten** dan riwayat gabungan.
 
 ## Privacy practices
 
@@ -97,7 +97,7 @@ Setelah meninjau isian, penerbit dapat mengesahkan ketiga pernyataan **Data use 
 
 ## Pengunggahan
 
-1. Buka [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) dengan akun penerbit. Untuk listing Anti-Ragebait yang sudah ada, buka item tersebut dan unggah `chrome-anti-ragebait-v0.8.2.zip` melalui tab **Package**. Untuk pengajuan pertama, unggah paket yang sama melalui **New item**. [Rilis GitHub v0.8.2](https://github.com/Indrico/chrome-anti-ragebait/releases/tag/v0.8.2)
+1. Buka [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) dengan akun penerbit. Untuk listing Anti-Ragebait yang sudah ada, buka item tersebut dan unggah `chrome-anti-ragebait-v0.9.0.zip` melalui tab **Package**. Untuk pengajuan pertama, unggah paket yang sama melalui **New item**. [Rilis GitHub v0.9.0](https://github.com/Indrico/chrome-anti-ragebait/releases/tag/v0.9.0)
 2. Isi tab **Store listing** dengan teks, URL, screenshot, dan small promo tile di atas. Isi tab **Privacy practices** dengan tujuan, alasan izin, pengungkapan data, dan URL kebijakan privasi.
 3. Untuk listing yang ingin dapat ditemukan di Store, pilih **Public** pada tab **Distribution**. Tinjau pilihan wilayah pada akun penerbit sebelum menyimpan.
 4. Verifikasi pratinjau dan pilih **Submit for review** saat siap. Pengajuan pertama harus melalui Dashboard. [Petunjuk publikasi Google](https://developer.chrome.com/docs/webstore/publish) · [Batasan API Store](https://developer.chrome.com/docs/webstore/api)
@@ -108,6 +108,6 @@ Untuk meninjau filter, buka popup dan berikan persetujuan data. Di Beranda atau 
 
 | Versi | Perubahan |
 | --- | --- |
-| Rilis berikutnya | Menyaring komentar video dan Shorts serta live chat YouTube, termasuk promosi judi online. |
+| 0.9.0 | Menyaring komentar video dan Shorts serta live chat YouTube, termasuk promosi judi online. |
 | 0.8.2 | Memulihkan filter politik dan umpatan pada tata letak hasil pencarian X yang baru. |
 | 0.8.1 | Ikon asli, persetujuan penggunaan data di popup, dan paket pertama untuk pengajuan Store. |
