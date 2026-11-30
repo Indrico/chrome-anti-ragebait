@@ -46,8 +46,8 @@ async function addBlockedPosts(posts) {
   for (let i = 0; i < posts.length; i += 1) {
     const key = keys[i];
     if (entries.has(key)) continue;
-    const { site, author, reason, term, excerpt } = posts[i];
-    entries.set(key, { key, site, author, reason, term, excerpt, blockedAt: Date.now() });
+    const { site, kind, author, reason, term, excerpt } = posts[i];
+    entries.set(key, { key, site, kind, author, reason, term, excerpt, blockedAt: Date.now() });
   }
 
   return withBlockHistory('readwrite', async (store) => {
@@ -86,7 +86,7 @@ function refreshBadge() {
       await Promise.all([
         chrome.action.setBadgeBackgroundColor({ color: '#0d6a56' }),
         chrome.action.setBadgeText({ text: total > 999 ? '999+' : String(total) }),
-        chrome.action.setTitle({ title: `Anti-Ragebait · ${formatTotal.format(total)} unggahan unik diblokir` }),
+        chrome.action.setTitle({ title: `Anti-Ragebait · ${formatTotal.format(total)} konten unik diblokir` }),
       ]);
     } catch {
       console.warn('Anti-Ragebait tidak dapat memperbarui angka pada ikon.');

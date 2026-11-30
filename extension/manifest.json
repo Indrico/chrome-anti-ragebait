@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Anti-Ragebait",
   "version": "0.8.2",
-  "description": "Saring ragebait, politik, umpatan, dan unggahan centang biru di X, Facebook, Instagram, dan Threads.",
+  "description": "Saring unggahan di X, Facebook, Instagram, dan Threads, serta komentar dan live chat YouTube.",
   "minimum_chrome_version": "120",
   "permissions": ["storage"],
   "icons": {
@@ -23,8 +23,18 @@
         "https://x.com/*",
         "https://facebook.com/*", "https://www.facebook.com/*",
         "https://instagram.com/*", "https://www.instagram.com/*",
-        "https://threads.com/*", "https://www.threads.com/*"
+        "https://threads.com/*", "https://www.threads.com/*",
+        "https://www.youtube.com/*"
       ],
+      "exclude_matches": ["https://www.youtube.com/live_chat*"],
+      "css": ["feed.css"],
+      "js": ["settings.js", "political-names.js", "rules.js", "site-adapters.js", "feed.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["https://www.youtube.com/live_chat*"],
+      "exclude_matches": ["https://www.youtube.com/live_chat_replay*"],
+      "all_frames": true,
       "css": ["feed.css"],
       "js": ["settings.js", "political-names.js", "rules.js", "site-adapters.js", "feed.js"],
       "run_at": "document_start"

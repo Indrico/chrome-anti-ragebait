@@ -82,6 +82,132 @@ async function openPopup() {
   return popup;
 }
 
+const youtube = 'https://www.youtube.com';
+const gamblingText = 'Sl0t g4cor! Daftar untuk bonus depo.';
+const commentCard = (name, text, video, id) => `
+  <ytd-comment-view-model data-test="${name}">
+    <div id="header-author"><a id="author-text" href="/@contoh">@contoh</a></div>
+    ${id ? `<span id="published-time-text"><a href="/watch?v=${video}&amp;lc=${id}">Hari ini</a></span>` : ''}
+    <yt-attributed-string slot="content">${text}</yt-attributed-string>
+  </ytd-comment-view-model>`;
+
+function commentThread(parent, replies = '') {
+  return `<ytd-comment-thread-renderer><div id="comment-container">${parent}</div>
+    <div id="replies"><button>Lihat balasan</button>${replies}</div></ytd-comment-thread-renderer>`;
+}
+
+test('YouTube menyaring komentar dan balasan secara terpisah setelah persetujuan', async () => {
+  await context.route(`${youtube}/watch?*`, (route) => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: `<!doctype html><html lang="id"><body><ytd-watch-flexy video-id="video1">
+      <div id="description">${gamblingText}</div><ytd-comments>
+      ${commentThread(commentCard('promosi', gamblingText, 'video1', 'comment1'), commentCard('aman', normalText, 'video1', 'reply1'))}
+      ${commentThread(commentCard('politik', 'Jokowi datang.', 'video1', 'comment2'))}
+      ${commentThread(commentCard('peringatan', 'Jangan daftar slot gacor. Laporkan link judol.', 'video1', 'comment3'))}
+      <div id="composer" contenteditable="true">${gamblingText}</div>
+      </ytd-comments></ytd-watch-flexy></body></html>`,
+  }));
+  const page = await context.newPage();
+  await page.goto(`${youtube}/watch?v=video1`);
+  const promo = page.locator('[data-test="promosi"]');
+  await expect(promo).toBeVisible();
+  const popup = await openPopup();
+  await expect(popup.locator('#blocked-count')).toHaveText('0 konten unik diblokir');
+  await popup.getByRole('button', { name: 'Setuju untuk YouTube' }).click();
+  await expect(promo).toBeHidden();
+  await expect(page.locator('[data-test="politik"]')).toBeHidden();
+  await expect(page.locator('[data-test="aman"]')).toBeVisible();
+  await expect(page.locator('[data-test="peringatan"]')).toBeVisible();
+  await expect(page.locator('#description')).toBeVisible();
+  await expect(page.locator('#composer')).toBeVisible();
+  await page.getByRole('button', { name: 'Lihat balasan' }).first().click();
+  await page.locator('#replies').first().evaluate((node, html) => node.insertAdjacentHTML('beforeend', html),
+    commentCard('baru', 'Ayo ribut di kolom komentar.', 'video1', 'reply2'));
+  await expect(page.locator('[data-test="baru"]')).toHaveAttribute('data-anti-ragebait-state', 'blocked');
+  await expect(popup.locator('#blocked-count')).toHaveText('3 konten unik diblokir');
+  await expect(popup.locator('#block-history li').filter({ hasText: 'Promosi judi online' })).toContainText('YouTube');
+  await popup.getByRole('switch', { name: 'Blokir politik' }).uncheck();
+  await expect(page.locator('[data-test="politik"]')).toBeVisible();
+  await expect(promo).toBeHidden();
+  const master = popup.getByRole('switch', { name: 'Saring konten' });
+  await master.uncheck();
+  await expect(promo).toBeVisible();
+  await master.check();
+  await expect(promo).toBeHidden();
+  await expect(popup.locator('#blocked-count')).toHaveText('3 konten unik diblokir');
+});
+
+test('YouTube Shorts mengikuti panel aktif dan identitas video saat navigasi', async () => {
+  const worker = context.serviceWorkers()[0];
+  await worker.evaluate(() => chrome.storage.local.set({ youtubeDataUseAccepted: true, searchEnabled: false, blueCheckEnabled: true }));
+  await context.route(`${youtube}/**`, (route) => route.fulfill({
+    contentType: 'text/html',
+    body: `<!doctype html><ytd-shorts><ytd-engagement-panel-section-list-renderer
+      target-id="engagement-panel-comments-section" visibility="ENGAGEMENT_PANEL_VISIBILITY_HIDDEN">
+      <ytd-comments>${commentCard('awal', 'Goblok.', 'video1', 'comment1')}</ytd-comments>
+      </ytd-engagement-panel-section-list-renderer></ytd-shorts>`,
+  }));
+  const page = await context.newPage();
+  await page.goto(`${youtube}/`);
+  const original = page.locator('[data-test="awal"]');
+  const panel = page.locator('ytd-engagement-panel-section-list-renderer');
+  await expect(original).toBeVisible();
+  await page.evaluate(() => history.pushState(null, '', '/shorts/video1'));
+  await expect(original).toBeVisible();
+  await panel.evaluate((node) => node.setAttribute('visibility', 'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED'));
+  await expect(original).toBeHidden();
+  const popup = await openPopup();
+  await expect(popup.locator('#blocked-count')).toHaveText('1 konten unik diblokir');
+  await page.evaluate(() => history.pushState(null, '', '/shorts/video2'));
+  await expect(original).toBeVisible();
+  const comments = page.locator('ytd-comments');
+  await comments.evaluate((node, html) => { node.innerHTML = html; }, commentCard('kedua', 'Goblok.', 'video2', 'comment1'));
+  await expect(page.locator('[data-test="kedua"]')).toHaveAttribute('data-anti-ragebait-state', 'blocked');
+  await expect(popup.locator('#blocked-count')).toHaveText('2 konten unik diblokir');
+  await page.evaluate(() => history.pushState(null, '', '/results?search_query=Goblok'));
+  await expect(page.locator('[data-test="kedua"]')).toBeVisible();
+});
+
+test('YouTube menyaring pesan baru di iframe dan pop-out tanpa menghitung ganda', async () => {
+  const worker = context.serviceWorkers()[0];
+  await worker.evaluate(() => chrome.storage.local.remove('dataUseAccepted'));
+  const chatRow = (id, message, tag = 'yt-live-chat-text-message-renderer') =>
+    `<${tag} id="${id}"><span id="author-name">Contoh</span><span id="message">${message}</span></${tag}>`;
+  await context.route(`${youtube}/live_chat*`, (route) => route.fulfill({
+    contentType: 'text/html; charset=utf-8',
+    body: `<!doctype html><yt-live-chat-item-list-renderer><div id="items">
+      ${chatRow('chat1', 'Goblok.')}${chatRow('biasa', normalText)}</div></yt-live-chat-item-list-renderer>
+      <div id="chat-input" contenteditable="true">Goblok.</div>`,
+  }));
+  await context.route(`${youtube}/watch?*`, (route) => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><iframe id="chatframe" src="/live_chat?v=live1"></iframe>',
+  }));
+  const page = await context.newPage();
+  await page.goto(`${youtube}/watch?v=live1`);
+  const frame = page.frameLocator('#chatframe');
+  await expect(frame.locator('#chat1')).toBeVisible();
+  const popup = await openPopup();
+  await popup.getByRole('button', { name: 'Setuju dan aktifkan filter' }).click();
+  await expect(frame.locator('#chat1')).toBeHidden();
+  await expect(frame.locator('#biasa')).toBeVisible();
+  await expect(frame.locator('#chat-input')).toBeVisible();
+  const stateAtFrame = await frame.locator('#items').evaluate((node, html) => new Promise((resolve) => {
+    requestAnimationFrame(() => resolve(getComputedStyle(node.querySelector('#chat2')).visibility));
+    node.insertAdjacentHTML('beforeend', html);
+  }), chatRow('chat2', gamblingText, 'yt-live-chat-paid-message-renderer'));
+  expect(stateAtFrame).toBe('hidden');
+  await expect(frame.locator('#chat2')).toHaveAttribute('data-anti-ragebait-state', 'blocked');
+  await expect(popup.locator('#blocked-count')).toHaveText('2 konten unik diblokir');
+  await expect(popup.locator('#block-history li').filter({ hasText: 'Promosi judi online' })).toContainText('YouTube Live');
+  const popout = await context.newPage();
+  await popout.goto(`${youtube}/live_chat?v=live1&is_popout=1`);
+  await expect(popout.locator('#chat1')).toHaveAttribute('data-anti-ragebait-state', 'blocked');
+  await expect(popup.locator('#blocked-count')).toHaveText('2 konten unik diblokir');
+  const replay = await context.newPage();
+  await replay.goto(`${youtube}/live_chat_replay?v=live1`);
+  await expect(replay.locator('#chat1')).toBeVisible();
+});
+
 const metaSites = [
   {
     name: 'Facebook', host: 'www.facebook.com', search: '/search/posts/?q=goblok', unsupported: '/messages/t/4',
@@ -201,7 +327,7 @@ test('riwayat dan sakelar gabungan kompatibel dengan data X lama', async () => {
   const popup = await openPopup();
   const count = popup.locator('#blocked-count');
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
-  await expect(count).toHaveText('0 unggahan unik diblokir');
+  await expect(count).toHaveText('0 konten unik diblokir');
   const legacyFallback = 'Goblok! Berkas arsip.';
   const legacyHash = createHash('sha256').update(legacyFallback.toLowerCase()).digest('hex');
   await worker.evaluate(async (hash) => {
@@ -213,7 +339,7 @@ test('riwayat dan sakelar gabungan kompatibel dengan data X lama', async () => {
     refreshBadge();
   }, legacyHash);
   await popup.reload();
-  await expect(count).toHaveText('2 unggahan unik diblokir');
+  await expect(count).toHaveText('2 konten unik diblokir');
   await expect(popup.locator('.entry-site')).toHaveText(['X', 'X']);
 
   const x = await context.newPage();
@@ -226,7 +352,7 @@ test('riwayat dan sakelar gabungan kompatibel dengan data X lama', async () => {
   for (const page of [...homes, ...searches]) {
     await expect(page.locator('#kata')).toHaveCSS('display', 'none');
   }
-  await expect(count).toHaveText('13 unggahan unik diblokir');
+  await expect(count).toHaveText('13 konten unik diblokir');
   await expect.poll(() => worker.evaluate(() => chrome.action.getBadgeText({}))).toBe('13');
   for (const site of ['X', ...metaSites.map(({ name }) => name)]) {
     await expect(popup.locator('.entry-site').filter({ hasText: new RegExp(`^${site}$`) }).first()).toBeVisible();
@@ -239,13 +365,13 @@ test('riwayat dan sakelar gabungan kompatibel dengan data X lama', async () => {
   }
   for (const page of searches) await expect(page.locator('#politik')).toBeVisible();
   await expect(x.locator('#politics')).toBeVisible();
-  const master = popup.getByRole('switch', { name: 'Saring unggahan' });
+  const master = popup.getByRole('switch', { name: 'Saring konten' });
   await master.uncheck();
   for (const page of [...homes, ...searches]) await expect(page.locator('#kata')).toBeVisible();
   await expect(x.locator('#blocked')).toBeVisible();
   await master.check();
   for (const page of [...homes, ...searches]) await expect(page.locator('#kata')).toHaveCSS('display', 'none');
-  await expect(count).toHaveText('13 unggahan unik diblokir');
+  await expect(count).toHaveText('13 konten unik diblokir');
 });
 
 test('filter aktif sejak pertama dibuka dan kartu terjaring tidak menerima interaksi', async () => {
@@ -279,7 +405,7 @@ test('filter menunggu persetujuan lokal dan aktif di tab yang sudah terbuka sete
   await page.goto('https://x.com/home');
   const popup = await openPopup();
   const accept = popup.getByRole('button', { name: 'Setuju dan aktifkan filter' });
-  const master = popup.getByRole('switch', { name: 'Saring unggahan' });
+  const master = popup.getByRole('switch', { name: 'Saring konten' });
   await expect(accept).toBeVisible();
   await expect(popup.getByRole('link', { name: 'Kebijakan privasi' })).toBeVisible();
   await expect(master).toBeHidden();
@@ -290,7 +416,7 @@ test('filter menunggu persetujuan lokal dan aktif di tab yang sudah terbuka sete
   await accept.click();
   await expect(master).toBeFocused();
   await expect(page.locator('#blocked')).toHaveCSS('display', 'none');
-  await expect(popup.locator('#blocked-count')).toHaveText('3 unggahan unik diblokir');
+  await expect(popup.locator('#blocked-count')).toHaveText('3 konten unik diblokir');
   await popup.reload();
   await expect(accept).toBeHidden();
   await expect(master).toBeChecked();
@@ -351,7 +477,7 @@ test('sakelar popup berlaku di semua tab dan bertahan setelah halaman dimuat ula
   await expect(otherHome.locator('#blocked')).toHaveCSS('display', 'none');
 
   const popup = await openPopup();
-  const toggle = popup.getByRole('switch', { name: 'Saring unggahan' });
+  const toggle = popup.getByRole('switch', { name: 'Saring konten' });
   await expect(toggle).toBeChecked();
   await toggle.uncheck();
   await expect(home.locator('#blocked')).toBeVisible();
@@ -391,20 +517,20 @@ test('umpatan diblokir di hasil pencarian dan Beranda serta tercatat di popup', 
   await expect(page.locator('#kutipUmpatan')).toHaveCSS('display', 'none');
 
   const popup = await openPopup();
-  await expect(popup.locator('#blocked-count')).toHaveText('3 unggahan unik diblokir');
+  await expect(popup.locator('#blocked-count')).toHaveText('3 konten unik diblokir');
   await expect(popup.getByText('@umpatan · Umpatan (goblok)', { exact: true })).toBeVisible();
   await expect(popup.getByText('@kutipUmpatan · Umpatan (tolol)', { exact: true })).toBeVisible();
 
   await page.evaluate(() => history.pushState({}, '', '/home'));
   await expect(page.locator('#politics')).toHaveCSS('display', 'none');
   await expect(page.locator('#umpatan')).toHaveCSS('display', 'none');
-  await expect(popup.locator('#blocked-count')).toHaveText('5 unggahan unik diblokir');
+  await expect(popup.locator('#blocked-count')).toHaveText('5 konten unik diblokir');
   await page.evaluate(() => history.back());
   await expect(page).toHaveURL(searchUrl);
   await expect(page.locator('#politics')).toHaveCSS('display', 'none');
   await expect(page.locator('#umpatan')).toHaveCSS('display', 'none');
 
-  const toggle = popup.getByRole('switch', { name: 'Saring unggahan' });
+  const toggle = popup.getByRole('switch', { name: 'Saring konten' });
   await toggle.uncheck();
   await expect(page.locator('#umpatan')).toBeVisible();
   await toggle.check();
@@ -454,7 +580,7 @@ test('X menyaring hasil pencarian dengan kartu semantik tanpa data-testid', asyn
     list.insertAdjacentHTML('beforeend', html);
   }, card('hasilBaru', 'Akun contoh', 'Contoh lain. <span>Goblok!</span>', '/contoh/status/315/analytics'));
   await expect(page.locator('#hasilBaru')).toHaveCSS('display', 'none');
-  await expect(popup.locator('#blocked-count')).toHaveText('3 unggahan unik diblokir');
+  await expect(popup.locator('#blocked-count')).toHaveText('3 konten unik diblokir');
 });
 
 test('pencarian Prabowo dan sakelar pencarian bekerja lintas situs', async () => {
@@ -492,7 +618,7 @@ test('pencarian Prabowo dan sakelar pencarian bekerja lintas situs', async () =>
   const search = popup.getByRole('switch', { name: 'Saring hasil pencarian' });
   const count = popup.locator('#blocked-count');
   await expect(search).toBeChecked();
-  await expect(count).toHaveText('11 unggahan unik diblokir');
+  await expect(count).toHaveText('11 konten unik diblokir');
   await expect(popup.getByText('@prabowo · Politik (Prabowo Subianto)', { exact: true })).toBeVisible();
 
   await politics.uncheck();
@@ -512,7 +638,7 @@ test('pencarian Prabowo dan sakelar pencarian bekerja lintas situs', async () =>
   await expect(xSearch.locator('#prabowo')).toBeVisible();
   await search.check();
   for (const card of [...political, ...profanity]) await expect(card).toHaveCSS('display', 'none');
-  await expect(count).toHaveText('11 unggahan unik diblokir');
+  await expect(count).toHaveText('11 konten unik diblokir');
 });
 
 test('sakelar politik berlaku lintas tab dan tersimpan terpisah dari filter lain', async () => {
@@ -523,7 +649,7 @@ test('sakelar politik berlaku lintas tab dan tersimpan terpisah dari filter lain
   await expect(second.locator('#politics')).toHaveCSS('display', 'none');
 
   const popup = await openPopup();
-  const master = popup.getByRole('switch', { name: 'Saring unggahan' });
+  const master = popup.getByRole('switch', { name: 'Saring konten' });
   const politics = popup.getByRole('switch', { name: 'Blokir politik' });
   await expect(politics).toBeChecked();
   await politics.uncheck();
@@ -539,7 +665,7 @@ test('sakelar politik berlaku lintas tab dan tersimpan terpisah dari filter lain
   await expect(first.locator('#politikBaru')).toBeVisible();
   await expect(first.locator('#campuran')).toHaveCSS('display', 'none');
   await expect(first.locator('#umpatanBaru')).toHaveCSS('display', 'none');
-  await expect(popup.locator('#blocked-count')).toHaveText('5 unggahan unik diblokir');
+  await expect(popup.locator('#blocked-count')).toHaveText('5 konten unik diblokir');
 
   await Promise.all([first.reload(), popup.reload()]);
   await expect(politics).toBeEnabled();
@@ -552,7 +678,7 @@ test('sakelar politik berlaku lintas tab dan tersimpan terpisah dari filter lain
   await master.check();
   await expect(first.locator('#politics')).toHaveCSS('display', 'none');
   await expect(second.locator('#politics')).toHaveCSS('display', 'none');
-  await expect(popup.locator('#blocked-count')).toHaveText('5 unggahan unik diblokir');
+  await expect(popup.locator('#blocked-count')).toHaveText('5 konten unik diblokir');
 });
 
 test('nama politik dan perluasan umpatan memakai sakelar, riwayat, dan total yang ada', async () => {
@@ -582,7 +708,7 @@ test('nama politik dan perluasan umpatan memakai sakelar, riwayat, dan total yan
   const count = popup.locator('#blocked-count');
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   const readBadge = () => worker.evaluate(() => chrome.action.getBadgeText({}));
-  await expect(count).toHaveText('8 unggahan unik diblokir');
+  await expect(count).toHaveText('8 konten unik diblokir');
   await expect.poll(readBadge).toBe('8');
   await expect(popup.getByText('@tokoh · Politik (Joko Widodo)', { exact: true })).toBeVisible();
   await expect(popup.getByText('@kutipTokoh · Politik (Anies Rasyid Baswedan)', { exact: true })).toBeVisible();
@@ -599,7 +725,7 @@ test('nama politik dan perluasan umpatan memakai sakelar, riwayat, dan total yan
   await expect(home.locator('#satwa')).toHaveCSS('display', 'none');
   await politics.check();
   await expect(home.locator('#tokoh')).toHaveCSS('display', 'none');
-  await expect(count).toHaveText('8 unggahan unik diblokir');
+  await expect(count).toHaveText('8 konten unik diblokir');
   await expect.poll(readBadge).toBe('8');
 });
 
@@ -609,14 +735,14 @@ test('riwayat terisi otomatis, menjelaskan alasan, dan mencatat setiap ID sekali
   const history = popup.locator('#block-history');
   const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
   const readBadge = () => worker.evaluate(() => chrome.action.getBadgeText({}));
-  await expect(count).toHaveText('0 unggahan unik diblokir');
+  await expect(count).toHaveText('0 konten unik diblokir');
   await expect.poll(readBadge).toBe('0');
-  await expect(popup.getByText('Belum ada unggahan yang diblokir.')).toBeVisible();
+  await expect(popup.getByText('Belum ada konten yang diblokir.')).toBeVisible();
 
   const first = await context.newPage();
   const second = await context.newPage();
   await Promise.all([first.goto('https://x.com/home'), second.goto('https://x.com/home')]);
-  await expect(count).toHaveText('3 unggahan unik diblokir');
+  await expect(count).toHaveText('3 konten unik diblokir');
   await expect.poll(readBadge).toBe('3');
   await expect(history.locator('li')).toHaveCount(3);
   await expect(history.getByText('@quoted · Ragebait', { exact: true })).toBeVisible();
@@ -636,17 +762,17 @@ test('riwayat terisi otomatis, menjelaskan alasan, dan mencatat setiap ID sekali
   ));
   await expect(first.locator('#berita')).toHaveCSS('display', 'none');
   await expect(second.locator('#berita')).toHaveCSS('display', 'none');
-  await expect(count).toHaveText('4 unggahan unik diblokir');
+  await expect(count).toHaveText('4 konten unik diblokir');
   await expect.poll(readBadge).toBe('4');
   await expect.poll(() => worker.evaluate(() => chrome.action.getTitle({})))
-    .toBe('Anti-Ragebait · 4 unggahan unik diblokir');
+    .toBe('Anti-Ragebait · 4 konten unik diblokir');
   await expect(history.getByText('@berita · Politik (pilpres)', { exact: true })).toBeVisible();
   await expect(politicalEntry.locator('.entry-excerpt')).toBeVisible();
 
   await Promise.all([first.reload(), second.reload(), popup.reload()]);
   await expect(first.locator('#politics')).toHaveCSS('display', 'none');
   await expect(second.locator('#politics')).toHaveCSS('display', 'none');
-  await expect(count).toHaveText('4 unggahan unik diblokir');
+  await expect(count).toHaveText('4 konten unik diblokir');
   await expect.poll(readBadge).toBe('4');
 });
 
@@ -656,13 +782,13 @@ test('riwayat menyimpan 50 entri terbaru tanpa mengurangi total atau menghitung 
   const popup = await openPopup();
   const count = popup.locator('#blocked-count');
   const entries = popup.locator('#block-history li');
-  await expect(count).toHaveText('3 unggahan unik diblokir');
+  await expect(count).toHaveText('3 konten unik diblokir');
 
   const posts = Array.from({ length: 52 }, (_, index) =>
     makePost(`akun${index}`, 'Jadwal pemilu diumumkan.', '', 200 + index),
   ).join('');
   await page.locator('#timeline').evaluate((timeline, html) => timeline.insertAdjacentHTML('beforeend', html), posts);
-  await expect(count).toHaveText('55 unggahan unik diblokir');
+  await expect(count).toHaveText('55 konten unik diblokir');
   await expect(entries).toHaveCount(50);
   await expect(entries.filter({ hasText: '@blocked' })).toHaveCount(0);
   await expect(entries.filter({ hasText: '@akun51' })).toHaveCount(1);
@@ -670,7 +796,7 @@ test('riwayat menyimpan 50 entri terbaru tanpa mengurangi total atau menghitung 
   await page.reload();
   await expect(page.locator('#blocked')).toHaveCSS('display', 'none');
   await popup.reload();
-  await expect(count).toHaveText('55 unggahan unik diblokir');
+  await expect(count).toHaveText('55 konten unik diblokir');
   await expect(entries).toHaveCount(50);
 });
 
@@ -713,13 +839,13 @@ for (const site of badgeSites) {
     const popup = await openPopup();
     const blue = popup.getByRole('switch', { name: 'Blokir centang biru' });
     const searchToggle = popup.getByRole('switch', { name: 'Saring hasil pencarian' });
-    const master = popup.getByRole('switch', { name: 'Saring unggahan' });
+    const master = popup.getByRole('switch', { name: 'Saring konten' });
     const count = popup.locator('#blocked-count');
     const blueEntries = popup.locator('.entry-label').filter({ hasText: 'Centang biru' });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     await expect(blue).toBeEnabled();
     await expect(blue).not.toBeChecked();
-    await expect(count).toHaveText('1 unggahan unik diblokir');
+    await expect(count).toHaveText('1 konten unik diblokir');
     for (const page of [home, search]) {
       await expect(page.locator('#biru')).toBeVisible();
       await expect(page.locator('#media')).toBeVisible();
@@ -731,7 +857,7 @@ for (const site of badgeSites) {
       await expect(page.locator('#media')).toHaveCSS('display', 'none');
       await expect(page.locator('#biasa')).toBeVisible();
     }
-    await expect(count).toHaveText('3 unggahan unik diblokir');
+    await expect(count).toHaveText('3 konten unik diblokir');
     await expect(blueEntries).toHaveCount(2);
     await expect(popup.locator('.entry-label').filter({ hasText: 'Umpatan (goblok)' })).toBeVisible();
     const mediaEntry = popup.locator('details').filter({ hasText: 'media · Centang biru' });
@@ -760,7 +886,7 @@ for (const site of badgeSites) {
       element.setAttribute(attr, value);
     }, removeSignal.slice(1));
     await expect(late).toBeVisible();
-    await expect(count).toHaveText('4 unggahan unik diblokir');
+    await expect(count).toHaveText('4 konten unik diblokir');
     await expect.poll(() => worker.evaluate(() => chrome.action.getBadgeText({}))).toBe('4');
 
     await Promise.all([search.reload(), popup.reload()]);
@@ -772,7 +898,7 @@ for (const site of badgeSites) {
       await expect(page.locator('#media')).toBeVisible();
       await expect(page.locator('#umpatan')).toHaveCSS('display', 'none');
     }
-    await expect(count).toHaveText('4 unggahan unik diblokir');
+    await expect(count).toHaveText('4 konten unik diblokir');
   });
 }
 
@@ -800,7 +926,7 @@ test('X menilai centang biru milik penulis utama pada kartu dengan identitas yan
   for (const id of ['emas', 'abu', 'emoji', 'kutipan', 'caption', 'tanpaid']) {
     await expect(page.locator(`#${id}`)).toBeVisible();
   }
-  await expect(popup.locator('#blocked-count')).toHaveText('1 unggahan unik diblokir');
+  await expect(popup.locator('#blocked-count')).toHaveText('1 konten unik diblokir');
 });
 
 test('Facebook mengabaikan lencana di kutipan, komentar, dan isi unggahan', async () => {
@@ -816,5 +942,5 @@ test('Facebook mengabaikan lencana di kutipan, komentar, dan isi unggahan', asyn
   );
   await expect(page.locator('#penulis')).toHaveCSS('display', 'none');
   for (const id of ['kutipan', 'komentar', 'caption']) await expect(page.locator(`#${id}`)).toBeVisible();
-  await expect(popup.locator('#blocked-count')).toHaveText('1 unggahan unik diblokir');
+  await expect(popup.locator('#blocked-count')).toHaveText('1 konten unik diblokir');
 });

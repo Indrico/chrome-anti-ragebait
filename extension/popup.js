@@ -2,6 +2,8 @@ const toggles = Object.keys(filterDefaults).map((id) => document.getElementById(
 const statusMessage = document.getElementById('status');
 const dataUse = document.getElementById('data-use');
 const acceptDataUse = document.getElementById('accept-data-use');
+const youtubeDataUse = document.getElementById('youtube-data-use');
+const acceptYouTubeDataUse = document.getElementById('accept-youtube-data-use');
 const controls = document.getElementById('filter-controls');
 const history = document.getElementById('history');
 const blockedCount = document.getElementById('blocked-count');
@@ -10,8 +12,10 @@ const blockHistory = document.getElementById('block-history');
 const entryTemplate = document.getElementById('history-entry');
 const formatCount = new Intl.NumberFormat('id-ID');
 const formatTime = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
-const reasonLabels = { ragebait: 'Ragebait', politics: 'Politik', profanity: 'Umpatan', blueCheck: 'Centang biru' };
-const siteLabels = { x: 'X', facebook: 'Facebook', instagram: 'Instagram', threads: 'Threads' };
+const reasonLabels = {
+  ragebait: 'Ragebait', politics: 'Politik', profanity: 'Umpatan', blueCheck: 'Centang biru', gambling: 'Promosi judi online',
+};
+const siteLabels = { x: 'X', facebook: 'Facebook', instagram: 'Instagram', threads: 'Threads', youtube: 'YouTube' };
 let historyRequest = 0;
 
 function showError(message) {
@@ -37,7 +41,7 @@ for (const toggle of toggles) {
 
 async function initializePopup(focusControls = false) {
   try {
-    const settings = await chrome.storage.local.get([dataUseConsentKey, ...Object.keys(filterDefaults)]);
+    const settings = await chrome.storage.local.get([dataUseConsentKey, youtubeConsentKey, ...Object.keys(filterDefaults)]);
     if (settings[dataUseConsentKey] !== true) {
       dataUse.hidden = false;
       return;
@@ -47,6 +51,7 @@ async function initializePopup(focusControls = false) {
       toggle.disabled = false;
     }
     dataUse.hidden = true;
+    youtubeDataUse.hidden = settings[youtubeConsentKey] === true;
     controls.hidden = false;
     history.hidden = false;
     if (focusControls) toggles[0].focus();
@@ -56,39 +61,46 @@ async function initializePopup(focusControls = false) {
   }
 }
 
-acceptDataUse.addEventListener('click', async () => {
-  acceptDataUse.disabled = true;
+async function saveConsent(button, consent) {
+  button.disabled = true;
   statusMessage.hidden = true;
   try {
-    await chrome.storage.local.set({ [dataUseConsentKey]: true });
+    await chrome.storage.local.set(consent);
     await initializePopup(true);
   } catch {
     showError('Persetujuan gagal disimpan. Coba lagi.');
   } finally {
-    acceptDataUse.disabled = false;
+    button.disabled = false;
   }
-});
+}
+
+acceptDataUse.addEventListener('click', () => saveConsent(acceptDataUse, {
+  [dataUseConsentKey]: true, [youtubeConsentKey]: true,
+}));
+acceptYouTubeDataUse.addEventListener('click', () => saveConsent(acceptYouTubeDataUse, { [youtubeConsentKey]: true }));
 
 function createHistoryEntry(entry) {
   const row = entryTemplate.content.firstElementChild.cloneNode(true);
   row.dataset.key = entry.key;
   const site = entry.site ?? 'x';
-  const author = entry.author ? (site === 'facebook' ? entry.author : `@${entry.author}`) : 'Unggahan';
+  const contentLabel = entry.kind === 'liveChat' ? 'Pesan' : entry.kind === 'comment' ? 'Komentar' : 'Unggahan';
+  const author = entry.author
+    ? (site === 'facebook' || site === 'youtube' ? entry.author : `@${entry.author}`) : contentLabel;
   const label = reasonLabels[entry.reason];
   const reason = entry.term ? `${label} (${entry.term})` : label;
   row.querySelector('.entry-label').textContent = `${author} · ${reason}`;
-  row.querySelector('.entry-site').textContent = siteLabels[site];
+  row.querySelector('.entry-site').textContent = entry.kind === 'liveChat' ? 'YouTube Live' : siteLabels[site];
   const time = row.querySelector('time');
   time.dateTime = new Date(entry.blockedAt).toISOString();
   time.textContent = formatTime.format(entry.blockedAt);
-  row.querySelector('.entry-excerpt').textContent = entry.excerpt || 'Unggahan tanpa teks.';
+  row.querySelector('.entry-excerpt').textContent = entry.excerpt || `${contentLabel} tanpa teks.`;
   return row;
 }
 
 function renderHistory({ total, recent }) {
-  blockedCount.textContent = `${formatCount.format(total)} unggahan unik diblokir`;
+  blockedCount.textContent = `${formatCount.format(total)} konten unik diblokir`;
   historyStatus.hidden = recent.length > 0;
-  historyStatus.textContent = 'Belum ada unggahan yang diblokir.';
+  historyStatus.textContent = 'Belum ada konten yang diblokir.';
 
   const existingRows = new Map([...blockHistory.children].map((row) => [row.dataset.key, row]));
   recent.forEach((entry, index) => {
@@ -107,7 +119,7 @@ async function loadHistory() {
     if (request === historyRequest) renderHistory(result);
   } catch {
     if (request !== historyRequest) return;
-    blockedCount.textContent = 'Jumlah unggahan tidak tersedia.';
+    blockedCount.textContent = 'Jumlah konten tidak tersedia.';
     historyStatus.textContent = 'Riwayat gagal dimuat.';
     historyStatus.hidden = false;
   }

@@ -31,6 +31,15 @@ const feedAdapters = (() => {
   const threadsProfile = 'a[href^="/@"], a[href*="threads.com/@"]';
   const threadsCard = `article, [role="article"], [data-pressable-container="true"]:has(${threadsLink})`;
   const threadsText = '[data-testid="post-text"], [data-testid="thread-text"], [data-text-post-text]';
+  const youtubeComment = 'ytd-comment-view-model, ytd-comment-renderer';
+  const youtubeCommentText = 'yt-attributed-string[slot="content"], #content-text';
+  const youtubeTimestamp = '#published-time-text a[href], a#published-time-text[href]';
+  const youtubeAuthor = '#header-author a[href], a#author-text[href]';
+  const youtubeWatch = 'ytd-watch-flexy';
+  const youtubeShorts = 'ytd-shorts ytd-engagement-panel-section-list-renderer' +
+    '[target-id="engagement-panel-comments-section"][visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]';
+  const youtubeChat = 'yt-live-chat-text-message-renderer, yt-live-chat-paid-message-renderer, yt-live-chat-membership-item-renderer';
+  const youtubeHidden = '[hidden], [aria-hidden="true"]';
 
   function surface(path, home, search) {
     if (home.test(path)) return 'home';
@@ -238,6 +247,63 @@ const feedAdapters = (() => {
     return { id: identity.id, author: identity.author, texts, blueCheck };
   }
 
+  function youtubeView(path) {
+    const shortId = path.match(/^\/shorts\/([\w-]+)$/u)?.[1];
+    const watchId = path === '/watch' ? new URLSearchParams(location.search).get('v') : null;
+    if (shortId) return `shorts:${shortId}`;
+    return /^[\w-]+$/u.test(watchId ?? '') ? `watch:${watchId}` : null;
+  }
+
+  function youtubeCommentOwner(card, view) {
+    const root = card.closest('ytd-comments');
+    if (!root || root.closest(youtubeHidden)) return false;
+    const [surface, videoId] = view.split(':');
+    if (surface === 'shorts') return !!root.closest(youtubeShorts);
+    const watch = root.closest(youtubeWatch);
+    return watch?.getAttribute('video-id') === videoId;
+  }
+
+  function youtubePart(node) {
+    if (!node || node.closest(youtubeHidden)) return [];
+    const part = readText(node);
+    if (!part.rawText.trim()) return [];
+    // The page language describes YouTube's interface rather than the message.
+    part.language = node.closest('[lang]') === document.documentElement ? '' : part.language;
+    part.links = [...node.querySelectorAll('a[href]')]
+      .filter((link) => !link.closest(excludedText)).map((link) => link.href);
+    return [part];
+  }
+
+  function readYouTubeComment(card, _readBadge, view) {
+    const videoId = view.split(':')[1];
+    const own = (selector) => [...card.querySelectorAll(selector)].filter((node) => node.closest(youtubeComment) === card);
+    const permalink = own(youtubeTimestamp).map((link) => postLink(link, 'youtube.com'))
+      .find((url) => url?.pathname === '/watch' && url.searchParams.has('lc'));
+    if (permalink?.searchParams.has('v') && permalink.searchParams.get('v') !== videoId) return null;
+    const commentId = permalink?.searchParams.get('lc');
+    const authorLink = own(youtubeAuthor).find((link) => !link.closest(youtubeHidden));
+    const author = authorLink?.textContent.trim().slice(0, 100);
+    const texts = youtubePart(own(youtubeCommentText).find((node) => !node.closest(youtubeHidden)));
+    return { id: commentId ? `comment:${videoId}:${commentId}` : null, author, texts, fallbackScope: videoId };
+  }
+
+  function readYouTubeChat(card) {
+    const id = card.id ? `live:${card.id}` : null;
+    const author = card.querySelector('#author-name')?.textContent.trim().slice(0, 100);
+    return { id, author, texts: youtubePart(card.querySelector('#message')) };
+  }
+
+  function liveChatSurface(path) {
+    if (path !== '/live_chat') return null;
+    if (window === window.top) return 'liveChat';
+    try {
+      const parentUrl = window.top.location;
+      return parentUrl.origin === location.origin && parentUrl.pathname === '/watch' ? 'liveChat' : null;
+    } catch {
+      return null;
+    }
+  }
+
   return {
     'x.com': {
       site: 'x', card: xCard, content: `article, ${xText}, ${xSearchText}`,
@@ -261,6 +327,19 @@ const feedAdapters = (() => {
       site: 'threads', card: threadsCard, excluded, content: `${threadsText}, [dir="auto"], ${threadsLink}`,
       badgeContent: `${threadsProfile}, ${metaBadge}`, badgeTarget: metaBadgeIcon, badgeAttributes: metaBadgeAttributes,
       surface: (path) => surface(path, /^\/(?:following)?$/u, /^\/search$/u), read: readThreads,
+    },
+    'youtube.com': {
+      site: 'youtube', kind: 'comment', card: youtubeComment,
+      content: `${youtubeCommentText}, ${youtubeTimestamp}, ${youtubeAuthor}`,
+      textAttributes: ['id', 'slot', 'video-id', 'visibility', 'target-id'],
+      surface: (path) => youtubeView(path) ? 'comments' : null, view: youtubeView,
+      canRead: youtubeCommentOwner, read: readYouTubeComment,
+    },
+    youtubeChat: {
+      site: 'youtube', kind: 'liveChat', card: youtubeChat,
+      scope: 'yt-live-chat-item-list-renderer #items, yt-live-chat-banner-renderer',
+      content: '#message, #author-name', textAttributes: ['id'],
+      surface: liveChatSurface, read: readYouTubeChat,
     },
   };
 })();

@@ -13,13 +13,13 @@
   <p id="status" role="status" hidden></p>
   <section id="data-use" aria-labelledby="data-use-heading" hidden>
     <h2 id="data-use-heading">Penggunaan data</h2>
-    <p>Filter membaca teks dan lencana unggahan yang tampil di Beranda dan pencarian X, Facebook, Instagram, dan Threads.</p>
-    <p>Nama penulis, cuplikan, alasan, dan waktu blokir disimpan di perangkat untuk riwayat. Pengenal unggahan dipakai untuk menghitung setiap unggahan sekali. Data ini tetap di browser Anda.</p>
+    <p>Filter membaca teks dan lencana unggahan yang tampil di Beranda dan pencarian X, Facebook, Instagram, dan Threads, serta teks komentar, balasan, dan pesan live chat YouTube.</p>
+    <p>Nama penulis, cuplikan, alasan, dan waktu blokir disimpan di perangkat untuk riwayat. Pengenal dipakai untuk menghitung setiap konten sekali. Data ini tetap di browser Anda.</p>
     <button type="button" id="accept-data-use">Setuju dan aktifkan filter</button>
   </section>
   <div id="filter-controls" hidden>
     <label class="filter-control">
-      <span>Saring unggahan</span>
+      <span>Saring konten</span>
       <input id="enabled" type="checkbox" role="switch" disabled>
     </label>
     <label class="filter-control">
@@ -35,11 +35,16 @@
       <input id="searchEnabled" type="checkbox" role="switch" disabled>
     </label>
   </div>
+  <section id="youtube-data-use" aria-labelledby="youtube-data-use-heading" hidden>
+    <h2 id="youtube-data-use-heading">Penggunaan data YouTube</h2>
+    <p>Filter membaca komentar, balasan, dan pesan live chat yang tampil. Pengenal konten, nama penulis, cuplikan, alasan, dan waktu blokir disimpan di perangkat untuk riwayat dan penghitung.</p>
+    <button type="button" id="accept-youtube-data-use">Setuju untuk YouTube</button>
+  </section>
   <section id="history" aria-labelledby="history-heading" hidden>
     <h2 id="history-heading">Riwayat blokir</h2>
-    <p id="blocked-count" role="status">Menghitung unggahan…</p>
+    <p id="blocked-count" role="status">Menghitung konten…</p>
     <p id="history-status">Memuat riwayat…</p>
-    <ul id="block-history" class="block-history" aria-label="Unggahan terakhir yang diblokir"></ul>
+    <ul id="block-history" class="block-history" aria-label="Konten terakhir yang diblokir"></ul>
     <template id="history-entry">
       <li>
         <details>

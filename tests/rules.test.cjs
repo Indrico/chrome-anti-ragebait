@@ -11,6 +11,22 @@ const classify = runInNewContext(script + '\nisIndonesianRagebait;');
 const classifyPolitics = runInNewContext(script + '\n(text) => findPoliticalTerm(normalizePostText(text));');
 const classifyPoliticalName = runInNewContext(script + '\n(text) => findPoliticalName(normalizePostText(text));');
 const classifyProfanity = runInNewContext(script + '\n(text) => findProfanityTerm(normalizePostText(text));');
+const classifyGambling = runInNewContext(script + '\nfindGamblingPromotion;', { URL });
+
+for (const [text, links, expected] of [
+  ['SLOT GACOR daftar dan klaim bonus depo', [], 'slot gacor'],
+  ['Sl0t g\u200b4cor, link di bio!', [], 'slot gacor'],
+  ['Info maxwin https://contoh.test/slot-gacor', [], 'maxwin'],
+  ['Info judol', ['/redirect?q=https%3A%2F%2Fslot-gacor.contoh.test'], 'judol'],
+  ['Jangan daftar slot gacor. Laporkan link judol.', [], null],
+  ['Berita judi online: polisi memblokir link alternatif', [], null],
+  ['Awal mula judi online', [], null],
+  ['Daftar sekarang untuk slot parkir.', [], null],
+  ['Bahas judol', ['https://contoh.test/liputan'], null],
+  ['Info judol', ['/watch?v=slot-gacor'], null],
+]) {
+  test(`promosi judi: ${text}`, () => assert.equal(classifyGambling(text, links), expected));
+}
 
 const cases = [
   ['ajakan berantem', 'Ayo ribut di kolom komentar.', '', true],

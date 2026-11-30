@@ -8,6 +8,39 @@ function normalizePostText(text) {
 
 const wordCharacter = '[\\p{L}\\p{N}_]';
 
+const findGamblingPromotion = (() => {
+  const signal = /\b(?:judi online|judol|slot gacor|rtp slot|maxwin|kasino online|casino online|taruhan online)\b/u;
+  const offer = /\b(?:daftar|registrasi|klik (?:link|tautan)|link (?:di bio|alternatif)|bonus (?:depo(?:sit)?|new member)|(?:minimal|min) depo(?:sit)?|kode referral)\b/u;
+  const reporting = /\b(?:berita|liputan|bahaya|waspada|hindari|laporkan|jangan (?:pernah )?(?:klik|daftar|main|tergiur))\b/u;
+  const normalize = (text) => text.normalize('NFKC').toLowerCase()
+    .replace(/[\u200b-\u200d\u2060\ufeff]/gu, '')
+    .replace(/\bsl0t\b/gu, 'slot').replace(/\bg4cor\b/gu, 'gacor')
+    .replace(/\bmaxw1n\b/gu, 'maxwin').replace(/\bjud0l\b/gu, 'judol')
+    .replace(/\s+/gu, ' ');
+
+  return (rawText, links = []) => {
+    const text = normalize(normalizePostText(rawText));
+    const term = text.match(signal)?.[0];
+    if (!term || reporting.test(text)) return null;
+    if (offer.test(text)) return term;
+
+    const urls = [...links, ...(rawText.match(/(?:https?:\/\/|www\.)\S+/giu) ?? [])];
+    for (const link of urls) {
+      try {
+        let url = new URL(link.startsWith('www.') ? `https://${link}` : link, 'https://www.youtube.com');
+        if (url.hostname === 'www.youtube.com' && url.pathname === '/redirect') {
+          url = new URL(url.searchParams.get('q'));
+        }
+        if (!['https:', 'http:'].includes(url.protocol) || /(?:^|\.)youtube\.com$/u.test(url.hostname)) continue;
+        if (signal.test(normalize(`${url.hostname}${url.pathname}`.replace(/[./_-]+/gu, ' ')))) return term;
+      } catch {
+        // Ignore malformed links without following them.
+      }
+    }
+    return null;
+  };
+})();
+
 function textForWordMatch(normalizedText) {
   return normalizedText.toLowerCase().replace(/@[a-z0-9_]+/gu, ' ');
 }

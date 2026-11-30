@@ -1,4 +1,5 @@
 const dataUseConsentKey = 'dataUseAccepted';
+const youtubeConsentKey = 'youtubeDataUseAccepted';
 const filterDefaults = {
   enabled: true,
   politicsEnabled: true,
